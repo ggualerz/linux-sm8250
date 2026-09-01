@@ -717,6 +717,9 @@ struct tcpm_port {
 	int logbuffer_tail;
 	u8 *logbuffer[LOG_BUFFER_ENTRIES];
 #endif
+	int uvdm_state;
+	struct usbpd_vdm_data vdm_data;
+	u32 adapter_id;
 };
 
 struct pd_rx_event {
@@ -2432,6 +2435,8 @@ static int tcpm_pd_svdm(struct tcpm_port *port, struct typec_altmode *adev,
 	int cmd;
 	int i;
 	int ret;
+	u32 *vdos = (u32 *)&p[1];
+	u8 num_vdos = cnt - 1;
 
 	cmd_type = PD_VDO_CMDT(p[0]);
 	cmd = PD_VDO_CMD(p[0]);
@@ -2650,6 +2655,13 @@ static int tcpm_pd_svdm(struct tcpm_port *port, struct typec_altmode *adev,
 			default:
 				return 0;
 			}
+
+			if (num_vdos != 0) {
+				for (i = 0; i < num_vdos; i++) {
+					port->adapter_id = vdos[i] & 0xFFFF;
+					tcpm_log(port, "pd->adapter_id:0x%x\n", port->adapter_id);
+				}
+			}
 			break;
 		case CMD_DISCOVER_SVID:
 			*response_tx_sop_type = rx_sop_type;
@@ -2772,6 +2784,73 @@ static int tcpm_pd_svdm(struct tcpm_port *port, struct typec_altmode *adev,
 	return rlen;
 }
 
+static void tcpm_pd_uvdm(struct tcpm_port *port, const u32 *p,
+			int cnt)
+
+{
+	int cmd = UVDM_HDR_CMD(p[0]);
+	u32 *vdos = (u32 *)&p[1];
+	u8 num_vdos = cnt - 1;
+	int i;
+
+	tcpm_log(port, "Rx UVDM raw 0x%x cmd %d len %d", p[0], cmd, cnt);
+
+	for (i = 1; i < cnt; i++) {
+		tcpm_log(port, "object %d: 0x%x", i, p[i]);
+	}
+
+	switch (cmd) {
+	case USBPD_UVDM_CHARGER_VERSION:
+		port->vdm_data.ta_version = vdos[0];
+		tcpm_log(port, "ta_version:%x", port->vdm_data.ta_version);
+		break;
+	case USBPD_UVDM_CHARGER_TEMP:
+		port->vdm_data.ta_temp = (vdos[0] & 0xFFFF) * 10;
+		tcpm_log(port, "pd->vdm_data.ta_temp:%d", port->vdm_data.ta_temp);
+		break;
+	case USBPD_UVDM_CHARGER_VOLTAGE:
+		port->vdm_data.ta_voltage = (vdos[0] & 0xFFFF) * 10;
+		port->vdm_data.ta_voltage *= 1000; /*V->mV*/
+		tcpm_log(port, "ta_voltage:%d", port->vdm_data.ta_voltage);
+
+		int usb_voltage = port->supply_voltage * 1000;
+		tcpm_log(port, "usb voltage now:%d", usb_voltage);
+
+		int usb_current = port->current_limit * 1000;
+		tcpm_log(port, "usb current now:%d", usb_current);
+
+		int r_cable = (port->vdm_data.ta_voltage - usb_voltage) / usb_current;
+		tcpm_log(port, "usb r_cable now:%dmohm", r_cable);
+		break;
+	case USBPD_UVDM_SESSION_SEED:
+		for (i = 0; i < num_vdos; i++) {
+			port->vdm_data.s_secert[i] = vdos[i];
+			tcpm_log(port, "usbpd s_secert vdos[%d]=0x%x", i, vdos[i]);
+		}
+		break;
+	case USBPD_UVDM_AUTHENTICATION:
+		for (i = 0; i < num_vdos; i++) {
+			port->vdm_data.digest[i] = vdos[i];
+			tcpm_log(port, "usbpd digest[%d]=0x%x", i, vdos[i]);
+		}
+		break;
+	case USBPD_UVDM_REVERSE_AUTHEN:
+		port->vdm_data.reauth = (vdos[0] & 0xFFFF);
+		break;
+	case USBPD_UVDM_REMOVE_COMPENSATION:
+		if (port->data_role  == TYPEC_HOST) {
+			port->upcoming_state = DR_SWAP_SEND;
+			tcpm_ams_start(port, DATA_ROLE_SWAP);
+		}
+		port->upcoming_state = SOFT_RESET_SEND;
+		tcpm_ams_start(port, SOFT_RESET_AMS);
+		break;
+	default:
+		break;
+	}
+	port->uvdm_state = cmd;
+}
+
 static void tcpm_pd_handle_msg(struct tcpm_port *port,
 			       enum pd_msg_request message,
 			       enum tcpm_ams ams);
@@ -2822,6 +2901,9 @@ static void tcpm_handle_vdm_request(struct tcpm_port *port,
 		port->vdm_sm_running = true;
 		rlen = tcpm_pd_svdm(port, adev, p, cnt, response, &adev_action,
 				    rx_sop_type, &response_tx_sop_type);
+	} else if (!PD_VDO_SVDM(p[0])) {
+		port->vdm_sm_running = true;
+		tcpm_pd_uvdm(port, p, cnt);
 	} else {
 		if (port->negotiated_rev >= PD_REV30)
 			tcpm_pd_handle_msg(port, PD_MSG_CTRL_NOT_SUPP, NONE_AMS);
@@ -2994,6 +3076,27 @@ static void vdm_run_state_machine(struct tcpm_port *port)
 				break;
 			case VDO_CMD_VENDOR(0) ... VDO_CMD_VENDOR(15):
 				res = tcpm_ams_start(port, STRUCTURED_VDMS);
+				break;
+			default:
+				res = -EOPNOTSUPP;
+				break;
+			}
+
+			if (res < 0) {
+				port->vdm_state = VDM_STATE_ERR_BUSY;
+				return;
+			}
+		} else if (!PD_VDO_SVDM(vdo_hdr)) {
+			switch (PD_VDO_CMD(vdo_hdr)) {
+			case USBPD_UVDM_CHARGER_VERSION:
+			case USBPD_UVDM_CHARGER_VOLTAGE:
+			case USBPD_UVDM_CHARGER_TEMP:
+			case USBPD_UVDM_SESSION_SEED:
+			case USBPD_UVDM_AUTHENTICATION:
+			case USBPD_UVDM_VERIFIED:
+			case USBPD_UVDM_REVERSE_AUTHEN:
+			case USBPD_UVDM_REMOVE_COMPENSATION:
+				res = tcpm_ams_start(port, UNSTRUCTURED_VDMS);
 				break;
 			default:
 				res = -EOPNOTSUPP;
