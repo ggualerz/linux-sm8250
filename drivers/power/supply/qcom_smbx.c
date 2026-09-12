@@ -446,6 +446,7 @@ struct smb_chip {
 	struct iio_channel *usb_in_v_chan;
 
 	struct power_supply *chg_psy;
+	bool mipps_enable;
 };
 
 struct smb_match_data {
@@ -1023,7 +1024,7 @@ static int smb_power_supply_init(struct power_supply *psy)
 		else
 			fast_charge_current_ua = DCP_CURRENT_UA;
 
-		if (fast_charge_current_ua > match_data->fcc_max_ua) {
+		if (fast_charge_current_ua > match_data->fcc_max_ua && !chip->mipps_enable) {
 			rc = dev_err_probe(chip->dev, -EINVAL,
 					   "fast charge current %d uA exceeds %u uA\n",
 					   fast_charge_current_ua,
@@ -1399,6 +1400,7 @@ static int smb_probe(struct platform_device *pdev)
 	if (rc < 0)
 		return dev_err_probe(chip->dev, rc,
 				     "Couldn't read base address\n");
+	chip->mipps_enable = device_property_read_bool(chip->dev, "xiaomi,pps-enable");
 
 	chip->usb_in_v_chan = devm_iio_channel_get(chip->dev, "usbin_v");
 	if (IS_ERR(chip->usb_in_v_chan))
@@ -1418,7 +1420,10 @@ static int smb_probe(struct platform_device *pdev)
 
 	chip->gen = match_data->gen;
 	chip->match_data = match_data;
-	chip->icl_max_ua = match_data->icl_max_ua;
+	if (chip->mipps_enable)
+		chip->icl_max_ua = 6200000;
+	else
+		chip->icl_max_ua = match_data->icl_max_ua;
 	chip->icl_step_ua = match_data->icl_step_ua;
 	chip->icl_status = match_data->icl_status;
 	chip->usbin_current_scale = match_data->usbin_current_scale;
