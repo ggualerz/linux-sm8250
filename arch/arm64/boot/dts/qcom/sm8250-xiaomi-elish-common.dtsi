@@ -45,6 +45,8 @@
 		voltage-max-design-microvolt = <4500000>;
 		energy-full-design-microwatt-hours = <33200000>;
 		charge-full-design-microamp-hours = <8600000>;
+		constant-charge-current-max-microamp = <12400000>;
+		constant-charge-voltage-max-microvolt = <4500000>;
 	};
 
 	bl_vddpos_5p5: bl-vddpos-regulator {
