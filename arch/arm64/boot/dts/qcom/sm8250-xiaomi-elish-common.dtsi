@@ -1228,6 +1228,7 @@
 
 &pm8150b_charger {
 	monitored-battery = <&battery>;
+	xiaomi,pps-enable;
 	status = "okay";
 };
 
