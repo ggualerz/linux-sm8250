@@ -1699,7 +1699,7 @@ static struct fastrpc_session_ctx *fastrpc_session_alloc(
 			cctx->session[i].used = true;
 			session = &cctx->session[i];
 			/* any non-zero ID will work, session_idx + 1 is the simplest one */
-			fl->client_id = i + 1;
+			// fl->client_id = i + 1;
 			break;
 		}
 	}
@@ -1778,6 +1778,7 @@ static int fastrpc_device_open(struct inode *inode, struct file *filp)
 	INIT_LIST_HEAD(&fl->maps);
 	INIT_LIST_HEAD(&fl->mmaps);
 	INIT_LIST_HEAD(&fl->user);
+	fl->client_id = current->tgid;
 	fl->cctx = cctx;
 	fl->is_secure_dev = fdevice->secure;
 
