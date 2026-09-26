@@ -1172,6 +1172,25 @@ config BATTERY_CHARGER_SURFACE_RT
 	  This driver can also be built as a module. If so, the module
 	  will be called surface-rt-ec.
 
+config CHARGER_SC8551
+	tristate "SouthChip SC8551 charge pump"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  SouthChip SC8551/SC8551A 2:1 charge-pump driver.  Probes the
+	  part, applies safe protection defaults, and exposes it through
+	  the MediaTek charger class and a power_supply for the CP manager.
+
+
+config CHARGER_SC8551_CP_MANAGER
+	tristate "Xiaomi SC8551 charge-pump manager"
+	depends on TYPEC_TCPM
+	depends on POWER_SUPPLY
+	help
+	  Charge-pump manager for the Xiaomi SC8551.
+	  Bridges the mainline TCPM PPS/APDO power-supply interface to the
+	  SC8551/SC8561 charge pumps and enforces the board power limits.
+
 config CHARGER_QCOM_SMB2
 	tristate "Qualcomm SMB2 and SMB5 charger driver"
 	depends on MFD_SPMI_PMIC
