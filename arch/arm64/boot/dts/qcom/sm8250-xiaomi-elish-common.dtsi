@@ -715,7 +715,6 @@
 		compatible = "ti,bq27z561";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
-		power-supplies = <&bq25970_slave>;
 	};
 };
 
@@ -890,7 +889,6 @@
 		compatible = "ti,bq27z561";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
-		power-supplies = <&bq25970_master>;
 	};
 };
 
@@ -898,82 +896,24 @@
 	clock-frequency = <400000>;
 	status = "ok";
 
-	bq25970_master: bq25970-master@65 {
-		compatible = "ti,bq2597x-master";
+	sc8551_master: charge-pump@65 {
+		compatible = "southchip,sc8551-master";
 		reg = <0x65>;
 		interrupt-parent = <&tlmm>;
-		interrupts = <68 0x2002>;
+		interrupts = <68 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&bq2597x_master_int_default>;
-		/*ti,bq2597x,bat-ovp-disable;*/
-		ti,bq2597x,bat-ovp-alarm-disable;
-		ti,bq2597x,bat-ocp-disable;
-		ti,bq2597x,bat-ocp-alarm-disable;
-		ti,bq2597x,bat-ucp-alarm-disable;
-		ti,bq2597x,bat-ucp-disable;
-		/*ti,bq2597x,bus-ovp-alarm-disable;
-		ti,bq2597x,bus-ocp-disable;
-		ti,bq2597x,bus-ocp-alarm-disable;*/
-		ti,bq2597x,bat-therm-disable;
-		ti,bq2597x,bus-therm-disable;
-		ti,bq2597x,die-therm-disable;
-		ti,bq2597x,bat-ovp-threshold = <4550>;
-		ti,bq2597x,bat-ovp-alarm-threshold = <4525>;
-		//ti,bq2597x,bat-ocp-threshold = <8000>;
-		//ti,bq2597x,bat-ocp-alarm-threshold = <7500>;
-		ti,bq2597x,bus-ovp-threshold = <12000>;
-		ti,bq2597x,bus-ovp-alarm-threshold = <11000>;
-		ti,bq2597x,bus-ocp-threshold = <3800>;
-		ti,bq2597x,bus-ocp-alarm-threshold = <3500>;
-
-		//ti,bq2597x,bat-ucp-alarm-threshold = <2000>;
-		ti,bq2597x,bat-therm-threshold = <0x15>;/*4.1%*/
-		ti,bq2597x,bus-therm-threshold = <0x15>;/*4.1%*/
-		ti,bq2597x,die-therm-threshold = <145>;
-		ti,bq2597x,ac-ovp-threshold = <14>;
-		//ti,bq2597x,sense-resistor-mohm = <2>;
-
-		sc8551,ac-ovp-threshold = <14>;
+		pinctrl-0 = <&sc8551_master_irq>;
+		status = "okay";
 	};
 
-	bq25970_slave: bq25970-slave@66 {
-		compatible = "ti,bq2597x-slave";
+	sc8551_slave: charge-pump@66 {
+		compatible = "southchip,sc8551-slave";
 		reg = <0x66>;
-		/*
 		interrupt-parent = <&tlmm>;
-		interrupts = <1 2>;
+		interrupts = <64 IRQ_TYPE_EDGE_FALLING>;
 		pinctrl-names = "default";
-		pinctrl-0 = <&bq2597x_int_default>;
-		*/
-		/*ti,bq2597x,bat-ovp-disable;*/
-		ti,bq2597x,bat-ovp-alarm-disable;
-		ti,bq2597x,bat-ocp-disable;
-		ti,bq2597x,bat-ocp-alarm-disable;
-		ti,bq2597x,bat-ucp-alarm-disable;
-		ti,bq2597x,bat-ucp-disable;
-		/*ti,bq2597x,bus-ovp-alarm-disable;
-		ti,bq2597x,bus-ocp-disable;
-		ti,bq2597x,bus-ocp-alarm-disable;
-		*/
-		ti,bq2597x,bat-therm-disable;
-		ti,bq2597x,bus-therm-disable;
-		ti,bq2597x,die-therm-disable;
-		ti,bq2597x,bat-ovp-threshold = <4550>;
-		ti,bq2597x,bat-ovp-alarm-threshold = <4525>;
-		//ti,bq2597x,bat-ocp-threshold = <8000>;
-		//ti,bq2597x,bat-ocp-alarm-threshold = <7500>;
-		ti,bq2597x,bus-ovp-threshold = <12000>;
-		ti,bq2597x,bus-ovp-alarm-threshold = <11000>;
-		ti,bq2597x,bus-ocp-threshold = <3500>;
-		ti,bq2597x,bus-ocp-alarm-threshold = <3000>;
-		//ti,bq2597x,bat-ucp-alarm-threshold = <2000>;
-		ti,bq2597x,bat-therm-threshold = <0x15>;/*4.1%*/
-		ti,bq2597x,bus-therm-threshold = <0x15>;/*4.1%*/
-		ti,bq2597x,die-therm-threshold = <125>;
-		ti,bq2597x,ac-ovp-threshold = <14>;
-		//ti,bq2597x,sense-resistor-mohm = <2>;
-
-		sc8551,ac-ovp-threshold = <13>;
+		pinctrl-0 = <&sc8551_slave_irq>;
+		status = "okay";
 	};
 
 	pm8008: pmic@8 {
@@ -1595,8 +1535,16 @@
 		bias-pull-up;
 	};
 
-	bq2597x_master_int_default: bq2597x-master-int-default {
+	sc8551_master_irq: sc8551-master-int-default {
 		pins = "gpio68";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-up;
+		input-enable;
+	};
+
+	sc8551_slave_irq: sc8551-slave-int-default {
+		pins = "gpio64";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
