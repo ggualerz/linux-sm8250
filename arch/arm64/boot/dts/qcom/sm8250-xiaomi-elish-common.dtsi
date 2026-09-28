@@ -55,6 +55,25 @@
 		slave-fuel-gauge = <&bq27z561_slave>;
 	};
 
+	sc8551_cp_manager: cp-manager {
+		compatible = "xiaomi,sc8551-cp-manager";
+		power-supplies = <&pm8150b_typec>;
+		charger-supply = <&pm8150b_charger>;
+		gauge-supply = <&dual_fuelgauge>;
+		constant-charge-voltage-microvolt = <4450000>;
+		constant-charge-voltage-ffc-microvolt = <4550000>;
+		topoff-soc-percent = <85>;
+		charge-fcc-microamp = <10000000>;
+		cable-resistance-milliohm = <350>;
+		max-temp-decidegrees = <480>;
+		max-vbus-microvolt = <12000000>;
+		max-ibus-microamp = <6200000>;
+		max-fcc-microamp = <12400000>;
+		min-pdo-microvolt = <8000000>;
+		max-pdo-microvolt = <11000000>;
+		status = "okay";
+	};
+
 	bl_vddpos_5p5: bl-vddpos-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "bl_vddpos_5p5";
