@@ -49,6 +49,12 @@
 		constant-charge-voltage-max-microvolt = <4500000>;
 	};
 
+	dual_fuelgauge: dual-fuelgauge {
+		compatible = "xiaomi,dual-fuelgauge";
+		master-fuel-gauge = <&bq27z561_master>;
+		slave-fuel-gauge = <&bq27z561_slave>;
+	};
+
 	bl_vddpos_5p5: bl-vddpos-regulator {
 		compatible = "regulator-fixed";
 		regulator-name = "bl_vddpos_5p5";
@@ -705,7 +711,7 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
-	fuel-gauge@55 {
+	bq27z561_slave: fuel-gauge@55 {
 		compatible = "ti,bq27z561";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
@@ -880,7 +886,7 @@
 	clock-frequency = <400000>;
 	status = "okay";
 
-	fuel-gauge@55 {
+	bq27z561_master: fuel-gauge@55 {
 		compatible = "ti,bq27z561";
 		reg = <0x55>;
 		monitored-battery = <&battery>;
