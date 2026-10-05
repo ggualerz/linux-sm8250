@@ -4655,7 +4655,7 @@ static int tcpm_pd_select_pdo(struct tcpm_port *port, int *sink_pdo,
 
 static unsigned int tcpm_pd_select_pps_apdo(struct tcpm_port *port)
 {
-	unsigned int i, src_ma, max_temp_mw = 0, max_op_ma, op_mw;
+	unsigned int i, src_ma, src_mv, max_temp_mw = 0, op_mw;
 	unsigned int src_pdo = 0;
 	u32 pdo, src;
 
@@ -4674,8 +4674,8 @@ static unsigned int tcpm_pd_select_pps_apdo(struct tcpm_port *port)
 				continue;
 
 			src_ma = pdo_pps_apdo_max_current(pdo);
-			max_op_ma = min(src_ma, port->pps_data.req_op_curr);
-			op_mw = max_op_ma * port->pps_data.req_out_volt / 1000;
+			src_mv = pdo_pps_apdo_max_voltage(pdo);
+			op_mw = src_ma * src_mv / 1000;
 			if (op_mw > max_temp_mw) {
 				src_pdo = i;
 				max_temp_mw = op_mw;
