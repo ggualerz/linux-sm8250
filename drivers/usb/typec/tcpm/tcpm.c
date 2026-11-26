@@ -19,6 +19,7 @@
 #include <linux/power_supply.h>
 #include <linux/proc_fs.h>
 #include <linux/property.h>
+#include <linux/random.h>
 #include <linux/sched/clock.h>
 #include <linux/seq_file.h>
 #include <linux/slab.h>
@@ -33,6 +34,10 @@
 #include <linux/usb/role.h>
 #include <linux/usb/tcpm.h>
 #include <linux/usb/typec_altmode.h>
+#include <linux/unaligned.h>
+#include <linux/workqueue.h>
+
+#include <crypto/sha2.h>
 
 #include <uapi/linux/sched/types.h>
 
@@ -720,6 +725,16 @@ struct tcpm_port {
 	int uvdm_state;
 	struct usbpd_vdm_data vdm_data;
 	u32 adapter_id;
+#if IS_ENABLED(CONFIG_TYPEC_TCPM_XIAOMI_MIPPS)
+	struct delayed_work mipps_work;
+	unsigned long mipps_deadline;
+	u8 mipps_challenge[16];
+	u8 mipps_cmd;
+	bool mipps_started;
+	bool mipps_waiting;
+	bool mipps_role_swap;
+	bool mipps_verified;
+#endif
 };
 
 struct pd_rx_event {
@@ -1996,6 +2011,8 @@ static void tcpm_queue_vdm(struct tcpm_port *port, const u32 header,
 	mod_vdm_delayed_work(port, 0);
 }
 
+#include "tcpm-mipps.h"
+
 static void tcpm_queue_vdm_work(struct kthread_work *work)
 {
 	struct altmode_vdm_event *event = container_of(work,
@@ -2656,7 +2673,7 @@ static int tcpm_pd_svdm(struct tcpm_port *port, struct typec_altmode *adev,
 				return 0;
 			}
 
-			if (num_vdos != 0) {
+			if (rx_sop_type == TCPC_TX_SOP && num_vdos != 0) {
 				for (i = 0; i < num_vdos; i++) {
 					port->adapter_id = vdos[i] & 0xFFFF;
 					tcpm_log(port, "pd->adapter_id:0x%x\n", port->adapter_id);
@@ -2789,7 +2806,7 @@ static void tcpm_pd_uvdm(struct tcpm_port *port, const u32 *p,
 
 {
 	int cmd = UVDM_HDR_CMD(p[0]);
-	u32 *vdos = (u32 *)&p[1];
+	const u32 *vdos = &p[1];
 	u8 num_vdos = cnt - 1;
 	int i;
 
@@ -2819,7 +2836,8 @@ static void tcpm_pd_uvdm(struct tcpm_port *port, const u32 *p,
 		int usb_current = port->current_limit * 1000;
 		tcpm_log(port, "usb current now:%d", usb_current);
 
-		int r_cable = (port->vdm_data.ta_voltage - usb_voltage) / usb_current;
+		int r_cable = usb_current ?
+			(port->vdm_data.ta_voltage - usb_voltage) / usb_current : 0;
 		tcpm_log(port, "usb r_cable now:%dmohm", r_cable);
 		break;
 	case USBPD_UVDM_SESSION_SEED:
@@ -2903,7 +2921,8 @@ static void tcpm_handle_vdm_request(struct tcpm_port *port,
 				    rx_sop_type, &response_tx_sop_type);
 	} else if (!PD_VDO_SVDM(p[0])) {
 		port->vdm_sm_running = true;
-		tcpm_pd_uvdm(port, p, cnt);
+		if (rx_sop_type == TCPC_TX_SOP)
+			tcpm_pd_uvdm(port, p, cnt);
 	} else {
 		if (port->negotiated_rev >= PD_REV30)
 			tcpm_pd_handle_msg(port, PD_MSG_CTRL_NOT_SUPP, NONE_AMS);
@@ -5248,6 +5267,17 @@ static void tcpm_partner_source_caps_reset(struct tcpm_port *port)
 
 static void tcpm_reset_port(struct tcpm_port *port)
 {
+#if IS_ENABLED(CONFIG_TYPEC_TCPM_XIAOMI_MIPPS)
+	cancel_delayed_work(&port->mipps_work);
+	port->mipps_started = false;
+	port->mipps_waiting = false;
+	port->mipps_role_swap = false;
+	port->mipps_verified = false;
+	memzero_explicit(port->mipps_challenge, sizeof(port->mipps_challenge));
+#endif
+	port->adapter_id = 0;
+	port->uvdm_state = USBPD_UVDM_DISCONNECT;
+	memset(&port->vdm_data, 0, sizeof(port->vdm_data));
 	tcpm_enable_auto_vbus_discharge(port, false);
 	port->in_ams = false;
 	port->ams = NONE_AMS;
@@ -6087,6 +6117,15 @@ static void run_state_machine(struct tcpm_port *port)
 		break;
 	case SNK_READY:
 		port->try_snk_count = 0;
+#if IS_ENABLED(CONFIG_TYPEC_TCPM_XIAOMI_MIPPS)
+		if (!port->mipps_started && port->pd_capable && port->explicit_contract) {
+			port->mipps_started = true;
+			port->mipps_cmd = USBPD_UVDM_CHARGER_VERSION;
+			port->mipps_deadline = jiffies + msecs_to_jiffies(10000);
+			mod_delayed_work(system_wq, &port->mipps_work,
+					 msecs_to_jiffies(500));
+		}
+#endif
 		port->update_sink_caps = false;
 		if (port->explicit_contract) {
 			typec_set_pwr_opmode(port->typec_port,
@@ -8970,6 +9009,9 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
 
 	mutex_init(&port->lock);
 	mutex_init(&port->swap_lock);
+#if IS_ENABLED(CONFIG_TYPEC_TCPM_XIAOMI_MIPPS)
+	INIT_DELAYED_WORK(&port->mipps_work, tcpm_mipps_work);
+#endif
 
 	port->wq = kthread_run_worker(0, dev_name(dev));
 	if (IS_ERR(port->wq))
@@ -9080,6 +9122,9 @@ void tcpm_unregister_port(struct tcpm_port *port)
 	int i;
 
 	port->registered = false;
+#if IS_ENABLED(CONFIG_TYPEC_TCPM_XIAOMI_MIPPS)
+	cancel_delayed_work_sync(&port->mipps_work);
+#endif
 	kthread_destroy_worker(port->wq);
 	port->wq = NULL;
 

@@ -11,6 +11,15 @@ config TYPEC_TCPM
 
 if TYPEC_TCPM
 
+config TYPEC_TCPM_XIAOMI_MIPPS
+	bool "In-kernel Xiaomi MiPPS charger authentication"
+	default y if TYPEC_QCOM_PMIC
+	select CRYPTO_LIB_SHA256
+	help
+	  Authenticate Xiaomi PD chargers using their vendor-defined protocol,
+	  without a userspace authentication service. Authentication failure
+	  leaves normal USB PD charging available.
+
 config TYPEC_TCPCI
 	tristate "Type-C Port Controller Interface driver"
 	depends on I2C
