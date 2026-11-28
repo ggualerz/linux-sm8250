@@ -37,6 +37,7 @@
 #include <linux/hidraw.h>
 #include "usbhid.h"
 #include "hid-pidff.h"
+#include "../hid-ids.h"
 
 /*
  * Version Information
@@ -1399,6 +1400,11 @@ static int usbhid_probe(struct usb_interface *intf, const struct usb_device_id *
 	hid->bus = BUS_USB;
 	hid->vendor = le16_to_cpu(dev->descriptor.idVendor);
 	hid->product = le16_to_cpu(dev->descriptor.idProduct);
+	/* Reserve physical interfaces before generic input drivers can bind. */
+	if (IS_ENABLED(CONFIG_HID_XIAOMI_ELISH) &&
+	    hid->vendor == USB_VENDOR_ID_XIAOMI_PAD &&
+	    hid->product == USB_DEVICE_ID_XIAOMI_ELISH_KEYBOARD)
+		hid->group = HID_GROUP_XIAOMI_ELISH;
 	hid->version = le16_to_cpu(dev->descriptor.bcdDevice);
 	seq_buf_init(&hid_name, hid->name, sizeof(hid->name));
 	if (intf->cur_altsetting->desc.bInterfaceProtocol ==
